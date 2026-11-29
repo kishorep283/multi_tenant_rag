@@ -172,3 +172,45 @@ class UserCreateSerializer(serializers.Serializer):
             "company_id": instance.profile.company_id,
             "role": instance.profile.role,
         }
+
+
+
+class CurrentUserSerializer(serializers.Serializer):
+    user_id = serializers.IntegerField(source="id")
+    username = serializers.CharField()
+    email = serializers.EmailField(allow_blank=True)
+
+    is_superuser = serializers.BooleanField(read_only=True)
+
+    role = serializers.SerializerMethodField()
+    company_id = serializers.SerializerMethodField()
+    company_name = serializers.SerializerMethodField()
+
+    def get_profile(self, obj):
+        return getattr(obj, "profile", None)
+
+    def get_role(self, obj):
+        if obj.is_superuser:
+            return "SUPERUSER"
+
+        profile = self.get_profile(obj)
+        return profile.role if profile else None
+
+    def get_company_id(self, obj):
+        if obj.is_superuser:
+            return None
+
+        profile = self.get_profile(obj)
+        return profile.company_id if profile else None
+
+    def get_company_name(self, obj):
+        if obj.is_superuser:
+            return None
+
+        profile = self.get_profile(obj)
+
+        if profile and profile.company:
+            return profile.company.name
+
+        return None
+

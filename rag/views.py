@@ -31,6 +31,8 @@ from rag.services.context_builder import build_context
 from rag.services.context_compression import compress_documents
 from rag.services.observability import StageTimer,generate_request_id
 import logging
+from accounts.permissions import IsOwnerOrSubadmin
+from django.db.models import Count, Q
 logger = logging.getLogger(__name__)
 def load_pdf(file_path: str | Path):
     """Load a PDF into LangChain documents, one document per page."""
@@ -442,3 +444,48 @@ class DocumentStatusView(APIView):
             "error_message": document.error_message,
             "created_at": document.created_at,
         })
+
+
+class DocumentStatsView(APIView):
+
+    authentication_classes = [
+        TokenAuthentication,
+        SessionAuthentication,
+    ]
+
+    permission_classes = [
+        IsAuthenticated,
+        IsOwnerOrSubadmin,
+    ]
+
+    def get(self, request):
+
+        company = request.user.profile.company
+
+        stats = Document.objects.filter(
+            company=company
+        ).aggregate(
+            total_documents=Count("id"),
+            uploaded=Count(
+                "id",
+                filter=Q(status=Document.Status.UPLOADED)
+            ),
+            queued=Count(
+                "id",
+                filter=Q(status=Document.Status.QUEUED)
+            ),
+            processing=Count(
+                "id",
+                filter=Q(status=Document.Status.PROCESSING)
+            ),
+            ready=Count(
+                "id",
+                filter=Q(status=Document.Status.READY)
+            ),
+            failed=Count(
+                "id",
+                filter=Q(status=Document.Status.FAILED)
+            ),
+        )
+
+        return Response(stats)
