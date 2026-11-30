@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Company,UserProfile
+from .models import Company,UserProfile,Document
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
@@ -54,3 +54,32 @@ class UserCreateSerializer(serializers.Serializer):
             "company_id": instance.profile.company_id,
             "role": instance.profile.role,
         }
+
+class DocumentListSerializer(serializers.ModelSerializer):
+    uploaded_by = serializers.CharField(
+        source="uploaded_by.username",
+        read_only=True,
+        allow_null=True
+    )
+
+    department = serializers.SerializerMethodField()
+    document_type = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Document
+        fields = [
+            "id",
+            "original_filename",
+            "department",
+            "document_type",
+            "status",
+            "uploaded_by",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_department(self, obj):
+        return (obj.metadata or {}).get("department", "")
+
+    def get_document_type(self, obj):
+        return (obj.metadata or {}).get("document_type", "")

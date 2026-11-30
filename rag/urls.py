@@ -9,7 +9,8 @@ from .views import (
     RerankerTestView,
     UserCreateView,
     DocumentStatusView,
-    DocumentStatsView
+    DocumentStatsView,
+    DocumentListView
 )
 
 
@@ -23,5 +24,6 @@ urlpatterns = [
     path("users/create/", UserCreateView.as_view(), name="users-create"),
     path("documents/<int:document_id>/status/", DocumentStatusView.as_view(), name="document-status"),
     path("documents/stats/", DocumentStatsView.as_view(), name="document-stats"),
+    path("documents/", DocumentListView.as_view(), name="documents-list"),
 ]
 

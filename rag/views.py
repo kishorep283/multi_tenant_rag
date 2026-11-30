@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 
 from rag.services.parent_retrieval import retrieve_parent_documents
 from .models import Company, Document, DocumentChunk, DocumentParent, UserProfile
-from .serializers import CompanySerializer, UserCreateSerializer
+from .serializers import CompanySerializer, UserCreateSerializer,DocumentListSerializer
 from .services.chunker import chunk_documents
 from .services.cleaner import clean_documents
 from .services.embedding import embed_documents, embed_query
@@ -489,3 +489,26 @@ class DocumentStatsView(APIView):
         )
 
         return Response(stats)
+
+class DocumentListView(generics.ListAPIView):
+    authentication_classes = [
+        TokenAuthentication,
+        SessionAuthentication,
+    ]
+
+    permission_classes = [
+        IsAuthenticated,
+        IsOwnerOrSubadmin,
+    ]
+
+    serializer_class = DocumentListSerializer
+
+    def get_queryset(self):
+        company = self.request.user.profile.company
+
+        return (
+            Document.objects
+            .filter(company=company)
+            .select_related("uploaded_by")
+            .order_by("-created_at")
+        )
