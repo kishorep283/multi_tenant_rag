@@ -226,7 +226,7 @@
   padding: 14px 18px;
   border-radius: 12px;
   line-height: 1.6;
-  white-space: pre-wrap;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -318,4 +318,66 @@
   font-size: 13px;
   line-height: 1.6;
   white-space: pre-wrap;
+}
+
+/* Markdown styling inside AI messages */
+
+.message-bubble p {
+  margin: 0 0 12px;
+  line-height: 1.7;
+}
+
+.message-bubble p:last-child {
+  margin-bottom: 0;
+}
+
+.message-bubble h1,
+.message-bubble h2,
+.message-bubble h3 {
+  margin: 16px 0 10px;
+  color: #1e293b;
+}
+
+.message-bubble ul,
+.message-bubble ol {
+  padding-left: 24px;
+  margin: 10px 0;
+}
+
+.message-bubble li {
+  margin-bottom: 6px;
+  line-height: 1.6;
+}
+
+.message-bubble strong {
+  font-weight: 700;
+}
+
+.message-bubble code {
+  background: #f1f5f9;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.message-bubble pre {
+  background: #1e293b;
+  color: #f8fafc;
+  padding: 14px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+.message-bubble pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+
+.message-bubble blockquote {
+  border-left: 3px solid #6366f1;
+  padding-left: 12px;
+  margin: 12px 0;
+  color: #64748b;
 }

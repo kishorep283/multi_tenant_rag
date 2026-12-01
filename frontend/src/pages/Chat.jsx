@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { sendChatMessage } from '../api/chat'
 import './Chat.css'
-
+import ReactMarkdown from 'react-markdown'
 function Chat() {
   const [department, setDepartment] = useState('HR')
   const [question, setQuestion] = useState('')
@@ -48,7 +48,7 @@ function Chat() {
         role: 'assistant',
         content: response.answer,
         observability: response.observability,
-        sources: response.parent_documents
+        sources: response.sources
       }
 
       setMessages((previousMessages) => [
@@ -136,7 +136,13 @@ function Chat() {
               </div>
 
               <div className="message-bubble">
-                {message.content}
+                {message.role === 'assistant' ? (
+                  <ReactMarkdown>
+                    {message.content}
+                  </ReactMarkdown>
+                ) : (
+                  message.content
+                )}
               </div>
 
               {/* Sources and response metadata */}

@@ -11,9 +11,13 @@ parent_documents = [
         "content": "Employees should submit leave requests..."
     }
 ]
+def count_tokens(text: str) -> int:
+    encoding = tiktoken.get_encoding("cl100k_base")
+    return len(encoding.encode(text))
 
 def build_context(parent_documents, max_context_tokens=2000):
     context_parts = []
+    used_documents = []
     total_tokens = 0
 
     for doc in parent_documents:
@@ -37,12 +41,9 @@ def build_context(parent_documents, max_context_tokens=2000):
             continue
 
         context_parts.append(document_context)
+        used_documents.append(doc)
         total_tokens += document_tokens
 
     context = "\n\n--------------------------------\n\n".join(context_parts)
 
-    return context, total_tokens
-
-def count_tokens(text: str) -> int:
-    encoding = tiktoken.get_encoding("cl100k_base")
-    return len(encoding.encode(text))
+    return context, total_tokens, used_documents

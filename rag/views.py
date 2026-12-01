@@ -255,9 +255,14 @@ class ChunksRetrieveView(APIView):
         finally:
             timer.stop("compression", stage_start)
 
+
+        for doc in compressed_documents:
+            print("ID:", doc["id"])
+            print("Content:", doc["content"])
         # 6. Build context from compressed documents
         stage_start = timer.start()
-        context, context_tokens = build_context(compressed_documents)
+        context, context_tokens,used_documents = build_context(compressed_documents)
+        
         timer.stop("context_building", stage_start)
         # 7. Generate answer
         stage_start = timer.start()
@@ -282,21 +287,19 @@ class ChunksRetrieveView(APIView):
             request_id,
             total_latency,
         )
-        return Response(
-            {
-                "query": query,
-                "department": department,
-                "answer": answer,
-                "observability": {
-                    "request_id": request_id,
-                    "stages": timer.stages,
-                    "total_latency_ms": total_latency,
-                },
-                "reranked_results": reranked_results,
-                "parent_documents": parent_documents,
+        return Response({
+            "query": query,
+            "department": department,
+            "answer": answer,
+            "observability": {
+                "request_id": request_id,
+                "stages": timer.stages,
+                "total_latency_ms": total_latency
             },
-            status=status.HTTP_200_OK,
-        )
+            "reranked_results": reranked_results,
+            "parent_documents": parent_documents,
+            "sources": used_documents,
+        })
 
 class RerankerTestView(APIView):
 

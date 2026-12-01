@@ -14,22 +14,34 @@ import json
 
 def generate_answer(question: str, context: str) -> str:
     prompt = f"""
-    You are an HR policy assistant.
+        You are an HR policy assistant.
 
-    Answer the user's question using only the information provided in the context.
+        Answer the user's question using only the information provided in the context.
 
-    If the answer cannot be found in the context, say:
-    "I could not find this information in the provided documents."
+        FORMATTING INSTRUCTIONS:
 
-    Do not make up information.
+        - Format the answer using Markdown.
+        - Use ## or ### headings when the answer has multiple sections.
+        - Use bullet points for lists of information.
+        - Use numbered lists for sequential steps or procedures.
+        - Use **bold** to highlight important terms, numbers, and key information.
+        - Use paragraphs for normal explanations.
+        - Keep the response clean, readable, and well-structured.
+        - Do not wrap the entire response in Markdown code fences.
+        - Do not add information that is not present in the provided context.
 
-    Context:
-    {context}
+        If the answer cannot be found in the context, say:
+        "I could not find this information in the provided documents."
 
-    Question:
-    {question}
+        Do not make up information.
 
-    Answer:
+        Context:
+        {context}
+
+        Question:
+        {question}
+
+        Answer:
     """
 
     try:
