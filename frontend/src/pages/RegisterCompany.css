@@ -1,0 +1,102 @@
+
+.register-company-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30px;
+  background: #f8fafc;
+}
+
+.register-company-card {
+  width: 100%;
+  max-width: 480px;
+  background: white;
+  padding: 35px;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.05);
+}
+
+.register-company-header {
+  margin-bottom: 28px;
+}
+
+.register-company-header h1 {
+  font-size: 25px;
+  color: #111827;
+  margin-bottom: 8px;
+}
+
+.register-company-header p {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.register-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 18px;
+}
+
+.register-form-group label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.register-form-group input {
+  padding: 12px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 14px;
+  outline: none;
+}
+
+.register-form-group input:focus {
+  border-color: #4f46e5;
+}
+
+.register-company-card form button {
+  width: 100%;
+  padding: 13px;
+  background: #4f46e5;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.register-company-card form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.register-error,
+.register-success {
+  padding: 12px;
+  border-radius: 8px;
+  margin-bottom: 18px;
+  font-size: 13px;
+}
+
+.register-error {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.register-success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.register-back-link {
+  display: block;
+  margin-top: 20px;
+  text-align: center;
+  color: #4f46e5;
+  font-size: 14px;
+  text-decoration: none;
+}

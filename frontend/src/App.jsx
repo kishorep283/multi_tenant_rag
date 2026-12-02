@@ -3,6 +3,8 @@ import Dashboard from './pages/Dashboard'
 import Documents from './pages/Documents'
 import UploadDocument from './pages/UploadDocument'
 import Chat from './pages/Chat'
+import RegisterCompany from './pages/RegisterCompany'
+import ChangePassword from './pages/ChangePassword'
 import './App.css'
 import { Routes, Route, Navigate } from 'react-router-dom'
 function App() {
@@ -14,6 +16,8 @@ function App() {
       <Route path="/documents" element={<Documents />} />
       <Route path="/documents/upload" element={<UploadDocument />} />
       <Route path="/chat" element={<Chat />} />
+      <Route path="/register-company" element={<RegisterCompany />} />
+      <Route path="/change-password" element={<ChangePassword />} />
     </Routes>
   )
 }

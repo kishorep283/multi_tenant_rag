@@ -40,7 +40,7 @@ function Dashboard() {
         'ADMIN',
         'SUBADMIN',
       ].includes(user.role)
-
+  const isSuperuser = user.role === 'SUPERUSER' || user.is_superuser === true
   return (
     <div className="dashboard">
       <aside className="sidebar">
@@ -50,6 +50,11 @@ function Dashboard() {
           <a className="active" href="/dashboard">
             Dashboard
           </a>
+          {isSuperuser && (
+            <a href="/register-company">
+              Register Company
+            </a>
+          )}
 
           {canAccessDocuments && (
             <a href="/documents/upload">Upload Documents</a>
@@ -60,6 +65,7 @@ function Dashboard() {
           )}
           <a href="/chat">Chat</a>
           <a href="/settings">Settings</a>
+          <a href="/change-password">Change Password</a>
         </nav>
       </aside>
 

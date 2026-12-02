@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import CompanyRegistrationView,UserCreateView,CurrentUserView
+from .views import CompanyRegistrationView,UserCreateView,CurrentUserView,ChangePasswordView
 from rest_framework.authtoken.views import obtain_auth_token
 urlpatterns = [
     path(
@@ -10,4 +10,5 @@ urlpatterns = [
     path("login/", obtain_auth_token, name="login"),
     path("users/", UserCreateView.as_view(), name="user-create"),
     path("me/", CurrentUserView.as_view(), name="current-user"),
+    path("change-password/",ChangePasswordView.as_view(),name="change-password"),
 ]
