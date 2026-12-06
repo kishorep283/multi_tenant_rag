@@ -1,24 +1,10 @@
 import json
-
-from rag.services.llm import client
+import asyncio
+from rag.services.llm import client,async_client
 from django.conf import settings
 
-
-def compress_documents(question: str, parent_documents: list[dict]) -> list[dict]:
-    """
-    Extract query-relevant information from parent documents.
-    """
-
-    if not question or not question.strip():
-        raise ValueError("Question cannot be empty.")
-
-    if not parent_documents:
-        return []
-
-    compressed_documents = []
-
-    for document in parent_documents:
-
+async def compress_single_document(question, document, semaphore,async_client):
+    async with semaphore:
         prompt = f"""
         You are a document compression assistant.
 
@@ -45,7 +31,7 @@ def compress_documents(question: str, parent_documents: list[dict]) -> list[dict
         """
 
         try:
-            response = client.chat.completions.create(
+            response = await async_client.chat.completions.create(
                 model=settings.OPENROUTER_MODEL,
                 messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"},
@@ -63,12 +49,41 @@ def compress_documents(question: str, parent_documents: list[dict]) -> list[dict
                 raise ValueError("Invalid compression response structure.")
 
             if compressed_content.strip():
-                compressed_documents.append({
+                return {
                     **document,
                     "content": compressed_content.strip(),
-                })
+                }
+
+            return None
 
         except Exception as exc:
             raise RuntimeError("Document compression failed.") from exc
 
-    return compressed_documents
+
+async def compress_documents(question, parent_documents,async_client):
+
+    if not question or not question.strip():
+        raise ValueError("Question cannot be empty.")
+
+    if not parent_documents:
+        return []
+
+    semaphore = asyncio.Semaphore(3)
+
+    tasks = [
+        compress_single_document(
+            question,
+            document,
+            semaphore,
+            async_client
+        )
+        for document in parent_documents
+    ]
+
+    results = await asyncio.gather(*tasks)
+
+    return [
+        document
+        for document in results
+        if document is not None
+    ]

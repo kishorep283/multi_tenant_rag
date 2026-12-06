@@ -142,3 +142,76 @@ class UserProfile(models.Model):
 
     def __str__(self):
         return f"{self.user} - {self.company} ({self.role})"
+
+
+import uuid
+
+
+class RAGJob(models.Model):
+
+    class Status(models.TextChoices):
+        QUEUED = "QUEUED", "Queued"
+        PROCESSING = "PROCESSING", "Processing"
+        COMPLETED = "COMPLETED", "Completed"
+        FAILED = "FAILED", "Failed"
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="rag_jobs",
+    )
+
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name="rag_jobs",
+    )
+
+    query = models.TextField()
+
+    department = models.CharField(max_length=100)
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.QUEUED,
+        db_index=True,
+    )
+
+    celery_task_id = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+    )
+
+    answer = models.TextField(blank=True, default="")
+
+    sources = models.JSONField(default=list, blank=True)
+
+    observability = models.JSONField(default=dict, blank=True)
+
+    error_message = models.TextField(blank=True, default="")
+
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    started_at = models.DateTimeField(null=True, blank=True)
+
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["company", "status"]),
+            models.Index(fields=["user", "created_at"]),
+        ]
+
+    def __str__(self):
+        return f"RAG Job {self.pk} - {self.status}"

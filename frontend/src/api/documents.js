@@ -11,15 +11,15 @@ export const getDocuments = async () => {
 };
 
 export const uploadDocument = async (formData) => {
-    const response = await api.post(
-        "/rag/documents/upload/",
-        formData,
-        {
-            headers: {
-                "Content-Type": "multipart/form-data",
-            },
-        }
-    );
+  const response = await api.post(
+    '/rag/documents/upload/',
+    formData,
+    {
+      headers: {
+        'Content-Type': undefined
+      }
+    }
+  )
 
-    return response.data;
-};
+  return response.data
+}

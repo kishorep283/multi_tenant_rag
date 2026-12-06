@@ -7,6 +7,7 @@ from rag.evaluation.metrics import (
     ndcg_at_k,
 )
 from rag.services.retrieval import retrieve_chunks
+from asgiref.sync import sync_to_async
 
 
 def evaluate_stage(relevant_ids, retrieved_ids, k):
@@ -31,7 +32,7 @@ def evaluate_stage(relevant_ids, retrieved_ids, k):
     }
 
 
-def run_evaluation(dataset=None):
+async def run_evaluation(dataset=None):
 
     if dataset is None:
         dataset = EVALUATION_DATASET
@@ -41,12 +42,15 @@ def run_evaluation(dataset=None):
     for item in dataset:
 
         query = item["query"]
-        company = Company.objects.get(id=item["company_id"])
+        company = await sync_to_async(
+            Company.objects.get,
+            thread_sensitive=True,
+        )(id=item["company_id"])
         department = item["department"]
         relevant_ids = item["relevant_chunk_ids"]
 
         # Run the existing retrieval pipeline.
-        results = retrieve_chunks(
+        results = await retrieve_chunks(
             query=query,
             company=company,
             department=department,

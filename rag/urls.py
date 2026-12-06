@@ -6,6 +6,8 @@ from .views import (
     CompanyListCreateView,
     PDFUploadView,
     ParentDocumentView,
+    RAGJobCreateView,
+    RAGJobStatusView,
     RerankerTestView,
     UserCreateView,
     DocumentStatusView,
@@ -25,5 +27,7 @@ urlpatterns = [
     path("documents/<int:document_id>/status/", DocumentStatusView.as_view(), name="document-status"),
     path("documents/stats/", DocumentStatsView.as_view(), name="document-stats"),
     path("documents/", DocumentListView.as_view(), name="documents-list"),
+    path("jobs/",RAGJobCreateView.as_view(),name="rag-job-create"),
+    path("jobs/<uuid:job_id>/",RAGJobStatusView.as_view(),name="rag-job-status"),
 ]
 

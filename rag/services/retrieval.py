@@ -9,13 +9,105 @@ from django.contrib.postgres.search import (
 )
 
 from rag.models import DocumentChunk
+from asgiref.sync import sync_to_async
 from rag.services.embedding import embed_query
 from rag.services.llm import (
     generate_queries,
     reciprocal_rank_fusion_multiple,
 )
 from rag.services.reranker import rerank_results
+import time
 
+def retrieve_single_query(search_query_text, company_id, department):
+
+    timings = {}
+
+    # 1. Embedding generation
+    start = time.perf_counter()
+
+    query_embedding = embed_query(search_query_text)
+
+    timings["embedding_ms"] = round(
+        (time.perf_counter() - start) * 1000, 2
+    )
+
+    base_queryset = DocumentChunk.objects.filter(
+        company_id=company_id,
+        metadata__department=department,
+    )
+
+    # 2. Vector search
+    start = time.perf_counter()
+
+    vector_chunks = (
+        base_queryset
+        .filter(embedding__isnull=False)
+        .annotate(
+            distance=CosineDistance("embedding", query_embedding)
+        )
+        .order_by("distance")[:10]
+    )
+
+    vector_results = [
+        {
+            "id": chunk.id,
+            "parent_id": chunk.parent_id,
+            "source_filename": chunk.source_filename,
+            "content": chunk.content,
+            "metadata": chunk.metadata,
+            "distance": float(chunk.distance),
+        }
+        for chunk in vector_chunks
+    ]
+
+    timings["vector_search_ms"] = round(
+        (time.perf_counter() - start) * 1000, 2
+    )
+
+    # 3. Keyword search
+    start = time.perf_counter()
+
+    search_vector = SearchVector("content", config="english")
+    search_terms = re.findall(r"\w+", search_query_text)
+
+    keyword_results = []
+
+    if search_terms:
+        search_query = SearchQuery(
+            search_terms[0],
+            config="english",
+        )
+
+        for term in search_terms[1:]:
+            search_query |= SearchQuery(term, config="english")
+
+        keyword_chunks = (
+            base_queryset
+            .annotate(
+                search=search_vector,
+                rank=SearchRank(search_vector, search_query),
+            )
+            .filter(search=search_query)
+            .order_by("-rank")[:10]
+        )
+
+        keyword_results = [
+            {
+                "id": chunk.id,
+                "parent_id": chunk.parent_id,
+                "source_filename": chunk.source_filename,
+                "content": chunk.content,
+                "metadata": chunk.metadata,
+                "keyword_score": float(chunk.rank),
+            }
+            for chunk in keyword_chunks
+        ]
+
+    timings["keyword_search_ms"] = round(
+        (time.perf_counter() - start) * 1000, 2
+    )
+
+    return vector_results, keyword_results, timings
 
 def merge_search_results(rankings, score_field, descending=False):
     """
@@ -54,97 +146,65 @@ def merge_search_results(rankings, score_field, descending=False):
     )
 
 
-def retrieve_chunks(query, company, department, top_k=5):
+async def retrieve_chunks(query, company, department,async_client, top_k=5):
+
+    timings = {}
+    total_start = time.perf_counter()
 
     # 1. Generate original + alternative queries
-    queries = generate_queries(query)
+    start = time.perf_counter()
 
-    # Remove duplicate queries while preserving order
+    queries = await generate_queries(query,async_client)
+
     queries = list(dict.fromkeys(
         q.strip() for q in queries if q and q.strip()
     ))
 
-    # Common tenant and department filters
-    base_queryset = DocumentChunk.objects.filter(
-        company=company,
-        metadata__department=department,
+    timings["query_generation_ms"] = round(
+        (time.perf_counter() - start) * 1000, 2
     )
 
     vector_rankings = []
     keyword_rankings = []
+    query_timings = []
 
-    # 2. Run vector and keyword search for every query
+    # 2. Embedding + vector search + keyword search
     for search_query_text in queries:
 
-        query_embedding = embed_query(search_query_text)
-
-        # Vector search
-        vector_chunks = (
-            base_queryset
-            .filter(embedding__isnull=False)
-            .annotate(
-                distance=CosineDistance("embedding", query_embedding)
+        vector_results, keyword_results, single_query_timings = (
+            await sync_to_async(
+                retrieve_single_query,
+                thread_sensitive=True,
+            )(
+                search_query_text,
+                company.id,
+                department,
             )
-            .order_by("distance")[:10]
         )
 
-        vector_results = [
-            {
-                "id": chunk.id,
-                "parent_id": chunk.parent_id,
-                "source_filename": chunk.source_filename,
-                "content": chunk.content,
-                "metadata": chunk.metadata,
-                "distance": float(chunk.distance),
-            }
-            for chunk in vector_chunks
-        ]
-
         vector_rankings.append(vector_results)
-
-        # Keyword search
-        search_vector = SearchVector("content", config="english")
-        search_terms = re.findall(r"\w+", search_query_text)
-
-        keyword_results = []
-
-        if search_terms:
-            search_query = SearchQuery(
-                search_terms[0],
-                config="english",
-            )
-
-            for term in search_terms[1:]:
-                search_query |= SearchQuery(
-                    term,
-                    config="english",
-                )
-
-            keyword_chunks = (
-                base_queryset
-                .annotate(
-                    search=search_vector,
-                    rank=SearchRank(search_vector, search_query),
-                )
-                .filter(search=search_query)
-                .order_by("-rank")[:10]
-            )
-
-            keyword_results = [
-                {
-                    "id": chunk.id,
-                    "parent_id": chunk.parent_id,
-                    "source_filename": chunk.source_filename,
-                    "content": chunk.content,
-                    "metadata": chunk.metadata,
-                    "keyword_score": float(chunk.rank),
-                }
-                for chunk in keyword_chunks
-            ]
-
         keyword_rankings.append(keyword_results)
 
-    # 3. Merge results for inspection/evaluation
+        query_timings.append({
+            "query": search_query_text,
+            **single_query_timings,
+        })
+
+    timings["per_query_timings"] = query_timings
+
+    timings["search_total_ms"] = round(
+        sum(
+            item["embedding_ms"]
+            + item["vector_search_ms"]
+            + item["keyword_search_ms"]
+            for item in query_timings
+        ),
+        2,
+    )
+
+    # 3. Merge vector and keyword results
+    start = time.perf_counter()
+
     vector_results = merge_search_results(
         vector_rankings,
         score_field="distance",
@@ -156,18 +216,42 @@ def retrieve_chunks(query, company, department, top_k=5):
         descending=True,
     )
 
-    # 4. RRF across all vector and keyword rankings
+    timings["result_merging_ms"] = round(
+        (time.perf_counter() - start) * 1000, 2
+    )
+
+    # 4. Reciprocal Rank Fusion
+    start = time.perf_counter()
+
     all_rankings = vector_rankings + keyword_rankings
 
     hybrid_results = reciprocal_rank_fusion_multiple(
         all_rankings
     )
 
-    # 5. Cross-encoder reranking using original question
-    reranked_results = rerank_results(
+    timings["rrf_ms"] = round(
+        (time.perf_counter() - start) * 1000, 2
+    )
+
+    # 5. Cross-encoder reranking
+    start = time.perf_counter()
+
+    reranked_results = await sync_to_async(
+        rerank_results,
+        thread_sensitive=True,
+    )(
         query,
         hybrid_results,
         top_k=top_k,
+    )
+
+    timings["reranking_ms"] = round(
+        (time.perf_counter() - start) * 1000, 2
+    )
+
+    # 6. Total retrieval time
+    timings["total_retrieval_ms"] = round(
+        (time.perf_counter() - total_start) * 1000, 2
     )
 
     return {
@@ -175,4 +259,5 @@ def retrieve_chunks(query, company, department, top_k=5):
         "keyword_results": keyword_results,
         "hybrid_results": hybrid_results,
         "reranked_results": reranked_results,
+        "timings": timings,
     }

@@ -1,5 +1,5 @@
 from django.conf import settings
-from openai import OpenAI
+from openai import OpenAI,AsyncOpenAI,APIError,APIConnectionError,APITimeoutError
 
 
 client = OpenAI(
@@ -8,11 +8,16 @@ client = OpenAI(
     timeout=30.0,
 )
 
+async_client = AsyncOpenAI(
+    base_url="https://openrouter.ai/api/v1",
+    api_key=settings.OPENROUTER_API_KEY,
+    timeout=30.0,
+)
 
 from openai import APIError, APIConnectionError, APITimeoutError
 import json
 
-def generate_answer(question: str, context: str) -> str:
+async def generate_answer(question: str, context: str,async_client) -> str:
     prompt = f"""
         You are an HR policy assistant.
 
@@ -45,7 +50,7 @@ def generate_answer(question: str, context: str) -> str:
     """
 
     try:
-        response = client.chat.completions.create(
+        response = await async_client.chat.completions.create(
             model=settings.OPENROUTER_MODEL,
             messages=[
                 {
@@ -116,83 +121,6 @@ def reciprocal_rank_fusion(
     return ranked_results
 
 
-def generate_queries(question: str) -> list[str]:
-    """
-    Generate alternative search queries using an LLM.
-    Returns the original question along with three alternatives.
-    """
-    if not question or not question.strip():
-        raise ValueError("Question cannot be empty.")
-
-    prompt = f"""
-    You are a search query generation assistant.
-
-    Generate exactly 3 alternative search queries for the
-    user's question.
-
-    Requirements:
-    - Preserve the original meaning and intent.
-    - Use different wording and search perspectives.
-    - Do not answer the question.
-    - Return ONLY a valid JSON object.
-    - The object must contain one key named "queries".
-    - "queries" must contain exactly 3 strings.
-    - Do not include Markdown or explanations.
-
-    Original question: {question}
-
-    Example output:
-    {{
-        "queries": [
-            "What is the annual casual leave entitlement?",
-            "How many casual leave days are allocated per employee?",
-            "What does the HR policy specify about casual leave?"
-        ]
-    }}
-    """
-
-    try:
-        response = client.chat.completions.create(
-            model=settings.OPENROUTER_MODEL,
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
-            ],
-            response_format={"type": "json_object"},
-        )
-
-        content = response.choices[0].message.content
-
-        if not content or not content.strip():
-            raise ValueError("LLM returned an empty query response.")
-
-        parsed_response = json.loads(content)
-
-        # Expecting: {"queries": ["query 1", "query 2", "query 3"]}
-        alternative_queries = parsed_response.get("queries")
-
-        if (
-            not isinstance(alternative_queries, list)
-            or len(alternative_queries) != 3
-            or not all(
-                isinstance(query, str) and query.strip()
-                for query in alternative_queries
-            )
-        ):
-            raise ValueError("LLM returned an invalid query structure.")
-
-        return [
-            question.strip(),
-            *[query.strip() for query in alternative_queries],
-        ]
-
-    except (APITimeoutError, APIConnectionError, APIError) as exc:
-        raise RuntimeError("Query generation service is unavailable.") from exc
-    except (json.JSONDecodeError, ValueError, AttributeError) as exc:
-        raise RuntimeError("Failed to generate valid search queries.") from exc
-
 
 def reciprocal_rank_fusion_multiple(rankings, k=60):
     """
@@ -223,3 +151,71 @@ def reciprocal_rank_fusion_multiple(rankings, k=60):
         key=lambda item: item["rrf_score"],
         reverse=True,
     )
+
+
+async def generate_queries(question: str,async_client) -> list[str]:
+    if not question or not question.strip():
+        raise ValueError("Question cannot be empty.")
+
+    prompt = f"""
+    You are a search query generation assistant.
+
+    Generate exactly 3 alternative search queries for the
+    user's question.
+
+    Requirements:
+    - Preserve the original meaning and intent.
+    - Use different wording and search perspectives.
+    - Do not answer the question.
+    - Return ONLY a valid JSON object.
+    - The object must contain one key named "queries".
+    - "queries" must contain exactly 3 strings.
+    - Do not include Markdown or explanations.
+
+    Original question: {question}
+    """
+
+    try:
+        response = await async_client.chat.completions.create(
+            model=settings.OPENROUTER_MODEL,
+            messages=[
+                {
+                    "role": "user",
+                    "content": prompt,
+                }
+            ],
+            response_format={"type": "json_object"},
+        )
+
+        content = response.choices[0].message.content
+
+        if not content or not content.strip():
+            raise ValueError("LLM returned an empty query response.")
+
+        parsed_response = json.loads(content)
+        alternative_queries = parsed_response.get("queries")
+
+        if (
+            not isinstance(alternative_queries, list)
+            or len(alternative_queries) != 3
+            or not all(
+                isinstance(query, str) and query.strip()
+                for query in alternative_queries
+            )
+        ):
+            raise ValueError("LLM returned an invalid query structure.")
+
+        return [
+            question.strip(),
+            *[query.strip() for query in alternative_queries],
+        ]
+
+    except (APITimeoutError, APIConnectionError, APIError) as exc:
+        raise RuntimeError(
+            "Query generation service is unavailable."
+        ) from exc
+
+    except (json.JSONDecodeError, ValueError, AttributeError) as exc:
+        raise RuntimeError(
+            "Failed to generate valid search queries."
+        ) from exc

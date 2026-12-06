@@ -33,6 +33,18 @@ from rag.services.observability import StageTimer,generate_request_id
 import logging
 from accounts.permissions import IsOwnerOrSubadmin
 from django.db.models import Count, Q
+from asgiref.sync import async_to_sync
+from rag.services.query_pipeline import run_rag_pipeline
+from rag.services.observability import generate_request_id
+import logging
+
+from django.db import transaction
+from django.utils import timezone
+
+from rag.models import RAGJob
+from rag.tasks import process_rag_job
+from django.shortcuts import get_object_or_404
+
 logger = logging.getLogger(__name__)
 def load_pdf(file_path: str | Path):
     """Load a PDF into LangChain documents, one document per page."""
@@ -165,22 +177,28 @@ class PDFUploadView(APIView):
 
 
 class ChunksRetrieveView(APIView):
-    """
-    Retrieve relevant document chunks for the authenticated user's company,
-    retrieve parent documents, and generate an answer.
-    """
 
-    authentication_classes = [TokenAuthentication, SessionAuthentication]
+    authentication_classes = [
+        TokenAuthentication,
+        SessionAuthentication,
+    ]
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
-        # 1. Resolve tenant from authenticated user
+
+        # 1. Resolve tenant
         if (
             not hasattr(request.user, "profile")
             or request.user.profile.company is None
         ):
             return Response(
-                {"detail": "Authenticated user has no associated company profile."},
+                {
+                    "detail": (
+                        "Authenticated user has no associated "
+                        "company profile."
+                    )
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -201,104 +219,27 @@ class ChunksRetrieveView(APIView):
                 {"detail": "The 'query' query parameter is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        # 3. Generate request ID
         request_id = generate_request_id()
-        timer = StageTimer()
-        total_start = timer.start()
 
-        # 3. Retrieve chunks using the reusable retrieval service
-        stage_start = timer.start()
-        try:
-            retrieval_results = retrieve_chunks(
-                query=query,
-                company=company,
-                department=department,
-                top_k=5,
-            )
-
-        except RuntimeError as exc:
-            print(f"Retrieval service error: {exc}")
-            raise
-        finally:
-            timer.stop("retrieval", stage_start)
-            # return Response(
-            #     {
-            #         "detail": "The retrieval service is temporarily unavailable. Please try again later."
-            #     },
-            #     status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            # )
-
-        reranked_results = retrieval_results["reranked_results"]
-
-        # 4. Retrieve parent documents
-        stage_start = timer.start()
-        parent_documents = retrieve_parent_documents(
-            reranked_results,
-            company,
+        # 4. Execute complete RAG pipeline
+        result = async_to_sync(run_rag_pipeline)(
+            query=query,
+            company=company,
+            department=department,
+            request_id=request_id,
         )
-        timer.stop("parent_retrieval", stage_start)
-        # 5. Compress parent documents based on the user's query
-        stage_start = timer.start()
-        try:
-            compressed_documents = compress_documents(
-                question=query,
-                parent_documents=parent_documents,
-            )
 
-        except RuntimeError as exc:
-            print(f"Context compression service error: {exc}")
-            return Response(
-                {
-                    "detail": "The context compression service is temporarily unavailable."
-                },
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-        finally:
-            timer.stop("compression", stage_start)
-
-
-        for doc in compressed_documents:
-            print("ID:", doc["id"])
-            print("Content:", doc["content"])
-        # 6. Build context from compressed documents
-        stage_start = timer.start()
-        context, context_tokens,used_documents = build_context(compressed_documents)
-        
-        timer.stop("context_building", stage_start)
-        # 7. Generate answer
-        stage_start = timer.start()
-        try:
-            answer = generate_answer(query, context)
-
-        except RuntimeError as exc:
-            print(f"Answer generation service error: {exc}")
-            raise
-            # return Response(
-            #     {
-            #         "detail": "The answer generation service is temporarily unavailable. Please try again later."
-            #     },
-            #     status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            # )
-        finally:
-            timer.stop("answer_generation", stage_start)
-        # 8. Return response
-        total_latency = timer.stop("total_latency", total_start)
-        logger.info(
-            "RAG request completed | request_id=%s | latency_ms=%s",
-            request_id,
-            total_latency,
-        )
+        # 5. Return API response
         return Response({
             "query": query,
             "department": department,
-            "answer": answer,
-            "observability": {
-                "request_id": request_id,
-                "stages": timer.stages,
-                "total_latency_ms": total_latency
-            },
-            "reranked_results": reranked_results,
-            "parent_documents": parent_documents,
-            "sources": used_documents,
+            "answer": result["answer"],
+            "observability": result["observability"],
+            "reranked_results": result["reranked_results"],
+            "parent_documents": result["parent_documents"],
+            "sources": result["sources"],
         })
 
 class RerankerTestView(APIView):
@@ -515,3 +456,197 @@ class DocumentListView(generics.ListAPIView):
             .select_related("uploaded_by")
             .order_by("-created_at")
         )
+
+
+
+class RAGJobCreateView(APIView):
+
+    authentication_classes = [
+        TokenAuthentication,
+        SessionAuthentication,
+    ]
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+
+        # 1. Resolve tenant
+        if (
+            not hasattr(request.user, "profile")
+            or request.user.profile.company is None
+        ):
+            return Response(
+                {
+                    "detail": (
+                        "Authenticated user has no associated "
+                        "company profile."
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        company = request.user.profile.company
+
+        # 2. Retrieve only this user's jobs within their company
+        jobs = (
+            RAGJob.objects
+            .filter(
+                user=request.user,
+                company=company,
+            )
+            .order_by("-created_at")[:50]
+        )
+
+        # 3. Serialize job history
+        job_data = [
+            {
+                "job_id": str(job.id),
+                "query": job.query,
+                "department": job.department,
+                "status": job.status,
+                "answer": job.answer,
+                "sources": job.sources,
+                "observability": job.observability,
+                "error_message": job.error_message,
+                "created_at": job.created_at,
+                "started_at": job.started_at,
+                "completed_at": job.completed_at,
+            }
+            for job in jobs
+        ]
+
+        return Response(
+            {
+                "count": len(job_data),
+                "jobs": job_data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def post(self, request, *args, **kwargs):
+
+        # 1. Resolve tenant
+        if (
+            not hasattr(request.user, "profile")
+            or request.user.profile.company is None
+        ):
+            return Response(
+                {
+                    "detail": (
+                        "Authenticated user has no associated "
+                        "company profile."
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        company = request.user.profile.company
+
+        # 2. Validate request data
+        query = request.data.get("query")
+        department = request.data.get("department")
+
+        if not isinstance(query, str) or not query.strip():
+            return Response(
+                {"detail": "A valid 'query' field is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not isinstance(department, str) or not department.strip():
+            return Response(
+                {"detail": "A valid 'department' field is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        query = query.strip()
+        department = department.strip()
+
+        if len(department) > 100:
+            return Response(
+                {"detail": "Department cannot exceed 100 characters."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # 3. Create persistent job record
+        with transaction.atomic():
+            job = RAGJob.objects.create(
+                user=request.user,
+                company=company,
+                query=query,
+                department=department,
+                status=RAGJob.Status.QUEUED,
+            )
+
+        # 4. Dispatch job to Celery
+        try:
+            celery_result = process_rag_job.delay(str(job.id))
+
+            job.celery_task_id = celery_result.id
+            job.save(update_fields=["celery_task_id", "updated_at"])
+
+        except Exception:
+            logger.exception(
+                "Failed to enqueue RAG job %s",
+                job.id,
+            )
+
+            RAGJob.objects.filter(
+                pk=job.id,
+                status=RAGJob.Status.QUEUED,
+            ).update(
+                status=RAGJob.Status.FAILED,
+                error_message="Unable to enqueue RAG job.",
+                completed_at=timezone.now(),
+            )
+
+            return Response(
+                {
+                    "job_id": str(job.id),
+                    "status": RAGJob.Status.FAILED,
+                    "detail": "Unable to start RAG processing.",
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        # 5. Return immediately without waiting for RAG execution
+        return Response(
+            {
+                "job_id": str(job.id),
+                "status": RAGJob.Status.QUEUED,
+                "message": "RAG job submitted successfully.",
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+
+
+class RAGJobStatusView(APIView):
+    authentication_classes = [
+        TokenAuthentication,
+        SessionAuthentication,
+    ]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, job_id):
+        company = request.user.profile.company
+
+        job = get_object_or_404(
+            RAGJob,
+            id=job_id,
+            user=request.user,
+            company=company,
+        )
+
+        return Response({
+            "job_id": str(job.id),
+            "status": job.status,
+            "query": job.query,
+            "department": job.department,
+            "answer": job.answer,
+            "sources": job.sources,
+            "observability": job.observability,
+            "error_message": job.error_message,
+            "created_at": job.created_at,
+            "started_at": job.started_at,
+            "completed_at": job.completed_at,
+        }, status=status.HTTP_200_OK)
