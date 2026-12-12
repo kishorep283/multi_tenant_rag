@@ -12,7 +12,10 @@ def retrieve_parent_documents(child_results,company,min_relevance_score=0.1):
             for result in child_results
             if (
                 result.get("parent_id") is not None
-                and result.get("reranker_score", 0) >= min_relevance_score
+                and (
+                    min_relevance_score is None
+                    or result.get("reranker_score", 0) >= min_relevance_score
+                )
             )
         )
     )

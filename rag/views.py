@@ -332,7 +332,11 @@ class ParentDocumentView(APIView):
         ]
 
         # Retrieve the corresponding unique parent documents.
-        parents = retrieve_parent_documents(child_results,company)
+        parents = retrieve_parent_documents(
+            child_results,
+            company,
+            min_relevance_score=None,
+        )
 
         return Response(
             {
