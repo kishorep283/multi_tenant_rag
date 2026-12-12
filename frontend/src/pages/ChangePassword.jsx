@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { changePassword } from '../api/auth'
-import './ChangePassword.css'
+import './Changepassword.css'
 
 function ChangePassword() {
   const navigate = useNavigate()
